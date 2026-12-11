@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { colors, fonts } from "../theme";
 import { HEADER_EXPANDED_HEIGHT } from "../theme/layout";
@@ -16,12 +16,14 @@ import { useSectionNavigation } from "../hooks/useSectionNavigation";
 import { ResizableAssistant } from "../components/assistant/ResizableAssistant";
 import { BenchmarkingPage } from "../components/benchmarking/BenchmarkingPage";
 import { BENCHMARK_TABS, useActiveTab } from "../state/activeTab";
+import { IcMemoPage, RAIL_SLOT_ID } from "../components/memo/IcMemoEditor";
 
 /** How long the old page takes to leave when switching tabs from a scrolled position. */
 const SCROLLED_SWITCH_MS = 260;
 
 /** Header tab indexes (see `noteTabs`). */
 const TAB_RESEARCH = 0;
+const TAB_IC_MEMO = 1;
 const TAB_BENCHMARKING = 2;
 
 const sectionIds = sections.map((s) => s.id);
@@ -43,11 +45,15 @@ export function ResearchNoteScreen() {
   } = useSectionNavigation(sectionIds);
   const { tab, pageTab, switching, setSwitchDelay, benchTab } = useActiveTab();
 
+  // The IC memo reports the slide in view so the floating header can name it.
+  const [memoSlideTitle, setMemoSlideTitle] = useState("");
   const activeSection = sections.find((s) => s.id === activeId) ?? sections[0];
   // The floating header's chip names where you are: the section on the note, the sub-tab on Benchmarking.
   const floatingTitle =
     pageTab === TAB_BENCHMARKING
       ? BENCHMARK_TABS[benchTab]
+      : pageTab === TAB_IC_MEMO
+      ? memoSlideTitle
       : activeSection.title;
   const wide = pageTab === TAB_BENCHMARKING; // benchmarking cards run the full column width
 
@@ -102,8 +108,9 @@ export function ResearchNoteScreen() {
                   onLayout={onSectionLayout(section.id)}
                 />
               ))}
+            {pageTab === TAB_IC_MEMO && <IcMemoPage onSlideChange={setMemoSlideTitle} />}
             {pageTab === TAB_BENCHMARKING && <BenchmarkingPage />}
-            {pageTab !== TAB_RESEARCH && pageTab !== TAB_BENCHMARKING && (
+            {pageTab !== TAB_RESEARCH && pageTab !== TAB_IC_MEMO && pageTab !== TAB_BENCHMARKING && (
               <View style={[styles.placeholder, appear(0), leaving(switching)]}>
                 <Text style={styles.placeholderText}>
                   {noteTabs[pageTab]} is not designed yet.
@@ -113,6 +120,8 @@ export function ResearchNoteScreen() {
           </ScrollView>
         </View>
 
+        {/* The IC memo portals its slide rail in here, so it stays fixed while the slides scroll. */}
+        {pageTab === TAB_IC_MEMO && <View nativeID={RAIL_SLOT_ID} style={styles.memoRailSlot} />}
         {pageTab === TAB_RESEARCH && (
           <View style={styles.minimapSlot}>
             <Minimap
@@ -181,6 +190,15 @@ const styles = StyleSheet.create({
     marginBottom: -4,
     position: "relative",
     zIndex: 40,
+  },
+  // The IC memo's slide rail: from the top of the first slide to the bottom of the column, so a docked panel can fill it.
+  memoRailSlot: {
+    position: "absolute",
+    top: HEADER_EXPANDED_HEIGHT,
+    bottom: 0,
+    left: 4,
+    width: 0,
+    zIndex: 10,
   },
   minimapSlot: {
     position: "absolute",

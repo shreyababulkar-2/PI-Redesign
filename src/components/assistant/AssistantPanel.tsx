@@ -12,6 +12,9 @@ import { colors, fonts, type } from "../../theme";
 
 import { thinking } from "../../data/assistantAnswers";
 import { useConversation } from "../../hooks/useConversation";
+import { MemoTarget, useMemoAssistant } from "../../state/memoAssistant";
+import { useSelectionContext } from "../../state/selectionContext";
+import { MemoEditTurn } from "./MemoEditTurn";
 import { Icon } from "../Icon";
 import { AnswerView } from "./AnswerView";
 import { FadeIn } from "./FadeIn";
@@ -47,6 +50,37 @@ export function AssistantPanel({ onCollapse }: Props) {
     streamedWords,
   } = useConversation();
   const chatRef = useRef<ScrollViewInstance>(null);
+  const memo = useMemoAssistant();
+  const selection = useSelectionContext();
+
+  // A prompt sent with IC memo text as its context edits that text (Figma 1715:68743); anything else is a question.
+  const ask = (question: string) => {
+    const target = (selection.meta as { memoTarget?: MemoTarget } | null)?.memoTarget;
+    if (target && selection.text) {
+      memo.request(question, selection.text, target);
+      selection.clear();
+      return;
+    }
+    send(question);
+  };
+  const busy = generating || memo.busy;
+  const stopAll = () => {
+    stop();
+    memo.stop();
+  };
+  const newChat = () => {
+    reset();
+    memo.reset();
+  };
+
+  // Memo edits join the chat in the order they were sent; keep the newest in view as it grows.
+  const memoCount = memo.turns.length;
+  const memoState = memo.turns.map((t) => t.phase).join();
+  useEffect(() => {
+    if (!memoCount) return;
+    const id = setTimeout(() => chatRef.current?.scrollToEnd({ animated: true }), 60);
+    return () => clearTimeout(id);
+  }, [memoCount, memoState]);
 
   // When a question is sent it moves to the top of the chat, and the answer builds underneath it (the
   // usual chat pattern). The newest turn is at least one screen tall so there is room to scroll that far.
@@ -97,7 +131,7 @@ export function AssistantPanel({ onCollapse }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="New chat"
-            onPress={reset}
+            onPress={newChat}
             style={styles.headerButton}
           >
             <Icon name="addCircle" size={20} />
@@ -133,10 +167,18 @@ export function AssistantPanel({ onCollapse }: Props) {
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
           >
-            {turns.length === 0 ? (
-              <Welcome onPick={send} />
+            {turns.length === 0 && memo.turns.length === 0 ? (
+              <Welcome onPick={ask} />
             ) : (
-              turns.map((turn) => (
+              [
+                ...turns.map((t) => ({ at: t.startedAt, memo: null, turn: t })),
+                ...memo.turns.map((m) => ({ at: m.startedAt, memo: m, turn: null })),
+              ]
+                .sort((a, b) => a.at - b.at)
+                .map(({ memo: m, turn }) =>
+                  m ? (
+                    <MemoEditTurn key={`memo-${m.id}`} turn={m} />
+                  ) : turn ? (
                 <View
                   key={turn.id}
                   onLayout={(e) =>
@@ -202,7 +244,8 @@ export function AssistantPanel({ onCollapse }: Props) {
                     )}
                   </View>
                 </View>
-              ))
+                  ) : null,
+                )
             )}
           </ScrollView>
 
@@ -219,7 +262,7 @@ export function AssistantPanel({ onCollapse }: Props) {
           )}
         </View>
 
-        <Composer onSend={send} generating={generating} onStop={stop} />
+        <Composer onSend={ask} generating={busy} onStop={stopAll} />
         <Stroke color={colors.slate100} />
       </View>
     </View>
