@@ -151,9 +151,6 @@ export const icons = {
   modalClose: require('./modal-close.svg'),
   citeEdit: require('./cite-edit.svg'),
   citeTrash: require('./cite-trash.svg'),
-  // Uncited figures: the "Review value" hint and the link-source modal (Figma 985:18275, 985:8543)
-  reviewValue: require('./review-value.svg'),
-  linkSource: require('./link-source.svg'),
   blockExpand: require('./block-expand.svg'),
   blockMore: require('./block-more.svg'),
   trendArrow: require('./trend-arrow.svg'),
