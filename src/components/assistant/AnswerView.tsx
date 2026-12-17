@@ -180,7 +180,7 @@ function ExpandButton() {
 }
 
 /** Copies the answer; the icon turns into a check for a moment as confirmation. */
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -208,7 +208,7 @@ type ActionProps = {
   onPress: () => void;
 };
 
-function ActionButton({ icon, label, done, onPress }: ActionProps) {
+export function ActionButton({ icon, label, done, onPress }: ActionProps) {
   const hover = useHover();
   return (
     <Pressable
