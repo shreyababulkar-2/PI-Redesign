@@ -34,22 +34,6 @@ const SOURCES: Record<number, Source> = {
   19: { title: 'Revenue by fiscal year', kind: 'database', host: 'Private circle database' },
 };
 
-/** The file a SharePoint link points to, named by its last path segment ("Document-Name.docx"). */
-export function linkTitle(url: string): string {
-  const path = url.split('?')[0].replace(/\/+$/, '');
-  const last = path.split('/').pop() ?? '';
-  try {
-    return decodeURIComponent(last) || url;
-  } catch {
-    return last || url;
-  }
-}
-
-/** Describes a figure's source: a numbered note source, or a file the reader linked. */
-export function sourceInfo(s: { n: number; url?: string }): Source {
-  return s.url ? { title: linkTitle(s.url), kind: 'dataroom', host: 'SharePoint' } : sourceFor(s.n);
-}
-
 export function sourceFor(n: number): Source {
   return SOURCES[n] ?? { title: `Source ${n}`, kind: 'dataroom', host: 'Data Room' };
 }

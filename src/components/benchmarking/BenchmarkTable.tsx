@@ -16,7 +16,6 @@ import {
   benchmarkColumns,
   CellSource,
   Cell,
-  canBeSourced,
   cellCitation,
   Company,
   rowCitation,
@@ -33,7 +32,7 @@ import { useTextSize } from "../../state/textSize";
 import { useSourceCard } from "./SourceCard";
 import { OVERWRITE, useBenchmarkCitation } from "../../state/benchmarkCitation";
 import { useAssistantOverlay } from "../../state/assistantOverlay";
-import { cellId, targetById } from "./citationTargets";
+import { CITATION_TARGETS, cellId } from "./citationTargets";
 
 /**
  * Comparison table, set out like a spreadsheet (Figma "Benchmarking", 829:2892 and the toggle-on states 829:6550,
@@ -265,7 +264,6 @@ export function BenchmarkTable({
                   citation={
                     citations ? cellCitation(table, kind, di!, col, text) : undefined
                   }
-                  review={!!citations && canBeSourced(table, kind, di!, col)}
                 />
               ))}
             </DataRow>
@@ -460,8 +458,7 @@ function MetricCell({
   stat,
   arrow,
   tinted,
-  citation: sourced,
-  review: reviewable,
+  citation,
 }: {
   width: number;
   text: string;
@@ -472,50 +469,28 @@ function MetricCell({
   arrow: boolean;
   tinted: boolean;
   citation?: ReturnType<typeof cellCitation>;
-  /** Citations are on: a figure with no source offers "Review value" instead of a hover card. */
-  review: boolean;
 }) {
   const card = useSourceCard();
-  const { openId, open, pickOf, linksOf, selectedId, select } = useBenchmarkCitation();
+  const { openId, open, pickOf } = useBenchmarkCitation();
   const { setOpen: showAssistantPane } = useAssistantOverlay();
   const ref = useRef<ComponentRef<typeof View>>(null);
   const [hovered, setHovered] = useState(false);
-  // A figure nobody sourced takes on the files the reader linked to it, and from then on is a sourced figure.
-  const linked = linksOf(id);
-  const citation = sourced ?? (linked.length ? { sources: linked.map((url) => ({ n: 0, url })), conflict: false } : undefined);
-  const unsourced = reviewable && !citation;
   // The figure whose drawer is open is marked in a stronger amber (Figma 829:19751).
   const active = !!citation && openId === id;
-  // A figure with no source is outlined in green once clicked, and while its drawer is open (Figma 985:17197).
-  const outlined = unsourced && (selectedId === id || openId === id);
   // A value the reader typed in, or chose from the sources, replaces the one the table was given.
   const pick = pickOf(id);
-  const own = targetById(id)?.value;
+  const own = CITATION_TARGETS.find((t) => t.id === id)?.value;
   const chosen = pick.selected === OVERWRITE ? pick.overwrite?.value : pick.selected;
-  const text = (citation || unsourced) && chosen && chosen !== own ? chosen : given;
+  const text = citation && chosen && chosen !== own ? chosen : given;
   const bg = active ? ACTIVE : citation && hovered ? TINT : tinted ? TINT : undefined;
-  const clickable = !!citation || unsourced;
   return (
     <Pressable
       ref={ref}
-      disabled={!clickable}
-      accessibilityLabel={citation ? `${text}, ${citation.sources.length} sources` : unsourced ? `${text}, no source` : undefined}
+      disabled={!citation}
+      accessibilityLabel={citation ? `${text}, ${citation.sources.length} sources` : undefined}
       onPress={() => {
-        if (!clickable) return;
+        if (!citation) return;
         card.hide();
-        if (unsourced) {
-          // Selecting the figure only offers "Review value"; the drawer opens from that action.
-          select(id);
-          card.pinReview(ref.current, {
-            onOpen: () => {
-              select(null);
-              open(id);
-              showAssistantPane(true);
-            },
-            onDismiss: () => select(null),
-          });
-          return;
-        }
         open(id);
         // In a window too narrow for the assistant beside the note, the drawer comes up in the overlay.
         showAssistantPane(true);
@@ -534,8 +509,7 @@ function MetricCell({
         styles.metric,
         { width },
         bg ? { backgroundColor: bg } : null,
-        outlined ? ({ boxShadow: `inset 0 0 0 1px ${colors.pine700}` } as object) : null,
-        clickable && pointer,
+        citation && pointer,
         transition(["background-color"], 120),
       ]}
     >

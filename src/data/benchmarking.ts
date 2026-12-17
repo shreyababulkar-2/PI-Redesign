@@ -188,10 +188,8 @@ export const benchmarkAssistant = {
  * sources to cells is made up for the prototype.
  */
 export type CellSource = {
-  /** Citation number, which opens that source in the document viewer. Zero for a file the reader linked (see `url`). */
+  /** Citation number, which opens that source in the document viewer. */
   n: number;
-  /** A SharePoint file the reader linked to a figure that had no source: it opens in a new tab, not in the viewer. */
-  url?: string;
   /** In the conflicting case, the figure this source gives. */
   value?: string;
 };
@@ -228,33 +226,6 @@ const CONFLICTS: Record<TableId, (kind: RowKind, rowIndex: number, col: number) 
 };
 
 /**
- * The overall table (the first one on the page) is set up so that every case can be shown without hunting: sources that
- * agree (most cells), sources that disagree (the Mean and Median conflicts), a figure with no source yet that can be
- * reviewed ("bare"), and one with no source that cannot ("plain"). Everything else in it is sourced. The category table
- * below keeps the made-up spread.
- */
-function showcase(table: TableId, kind: RowKind, rowIndex: number, col: number): "bare" | "plain" | undefined {
-  if (table !== "overall") return undefined;
-  if (kind === "company" && rowIndex === 0) return col === 2 ? "bare" : col === 5 ? "plain" : undefined;
-  if (kind === "mean") return col === 1 ? "bare" : undefined;
-  if (kind === "median") return col === 2 ? "bare" : undefined;
-  return undefined;
-}
-
-/**
- * Whether a figure with no source is one that could be given one. Not every figure has a source to find (a derived or
- * assumed figure has none), so of the bare cells only some can be reviewed; the rest stay plain: no click, no action.
- * Which cells are which is made up for the prototype.
- */
-export function canBeSourced(table: TableId, kind: RowKind, rowIndex: number, col: number): boolean {
-  const forced = showcase(table, kind, rowIndex, col);
-  if (forced) return forced === "bare";
-  // The Mean and Median rows can always be reviewed, whether or not they have a source.
-  if (kind !== "company") return true;
-  return mix(table === "overall" ? 5 : 6, rowIndex, col) % 2 === 0;
-}
-
-/**
  * The citation for one metric cell, or undefined when the figure is not sourced. Almost every cell is sourced;
  * about one in ten is left bare so the flags read as real data, not decoration.
  * `rowIndex` counts the table's rows from the first company or stat row (header and group titles excluded).
@@ -267,9 +238,7 @@ export function cellCitation(
   text: string,
 ): CellCitation | undefined {
   const h = mix(table === "overall" ? 1 : 2, rowIndex, col);
-  const forced = showcase(table, kind, rowIndex, col);
-  if (forced) return undefined;
-  if (table !== "overall" && h % 10 === 0) return undefined;
+  if (h % 10 === 0) return undefined;
   const conflict = CONFLICTS[table](kind, rowIndex, col);
   // A conflict is either two sources giving two figures (Figma 829:18458) or five giving three (Figma 889:4552).
   const three = conflict && h % 2 === 1;
