@@ -73,8 +73,8 @@ export function ResearchNoteScreen() {
       : pageTab === TAB_MEMO
         ? memoSlide
         : activeSection.title;
-  // Benchmarking cards run the full column width; the IC memo lays out its own slides.
-  const wide = pageTab === TAB_BENCHMARKING;
+  // Benchmarking cards and the IC memo run the full column width.
+  const wide = pageTab === TAB_BENCHMARKING || pageTab === TAB_MEMO;
   const dockedNow = docked && pageTab === TAB_RESEARCH;
   // The IC memo needs where the page is scrolled and how tall the view is: its rail sticks while the slides scroll.
   const [scrollY, setScrollY] = useState(0);
