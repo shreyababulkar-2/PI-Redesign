@@ -2,6 +2,7 @@ import {
   benchmarkColumns,
   CellSource,
   categoryGroups,
+  canBeSourced,
   cellCitation,
   overallCompany,
   overallStats,
@@ -49,12 +50,18 @@ export type CitationTarget = {
   value: string;
   sources: CellSource[];
   conflict: boolean;
+  /** No source behind the figure yet: the drawer asks for one to be linked. */
+  uncited?: boolean;
 };
 
 export const cellId = (table: TableId, row: number, col: number) => `${table}:${row}:${col}`;
 
+/** Figures nobody has sourced: the reader reviews them and can link a source. Filled while the lists below are built. */
+export const UNCITED_TARGETS: CitationTarget[] = [];
+
 function targetsOf(table: TableId, items: TableItem[], rowStart: number): CitationTarget[] {
   const out: CitationTarget[] = [];
+  const bare: CitationTarget[] = [];
   let number = rowStart;
   let dataRow = 0;
   for (const item of items) {
@@ -67,19 +74,22 @@ function targetsOf(table: TableId, items: TableItem[], rowStart: number): Citati
     const texts = item.type === "company" ? item.company.cells.map((c) => c.text) : item.values;
     texts.forEach((text, col) => {
       const citation = cellCitation(table, kind, di, col, text);
-      if (!citation) return;
-      out.push({
+      const target: CitationTarget = {
         id: cellId(table, di, col),
         row: item.type === "company" ? item.company.name : item.label,
         cell: `${LETTERS[col + 1]}${num}`,
         metric: LEAVES[col].metric,
         detail: LEAVES[col].detail,
         value: text,
-        sources: citation.sources,
-        conflict: citation.conflict,
-      });
+        sources: citation?.sources ?? [],
+        conflict: citation?.conflict ?? false,
+        uncited: !citation,
+      };
+      if (citation) out.push(target);
+      else if (canBeSourced(table, kind, di, col)) bare.push(target);
     });
   }
+  UNCITED_TARGETS.push(...bare);
   return out;
 }
 
@@ -88,3 +98,7 @@ export const CITATION_TARGETS: CitationTarget[] = [
   ...targetsOf("overall", OVERALL_ITEMS, 1),
   ...targetsOf("category", CATEGORY_ITEMS, CATEGORY_ROW_START),
 ];
+
+/** Any figure of the tables, sourced or not, by its id. */
+export const targetById = (id: string | null): CitationTarget | undefined =>
+  id === null ? undefined : (CITATION_TARGETS.find((t) => t.id === id) ?? UNCITED_TARGETS.find((t) => t.id === id));

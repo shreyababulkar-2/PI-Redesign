@@ -10,10 +10,11 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { colors, fonts } from "../../theme";
 import { CellSource } from "../../data/benchmarking";
-import { sourceFor } from "../../data/citations";
+import { sourceFor, sourceInfo } from "../../data/citations";
 import { ExpandedSource } from "../viewer/DocumentViewer";
 import { useHover } from "../../hooks/useHover";
 import { Icon } from "../Icon";
@@ -33,6 +34,8 @@ export type CardSpec = {
   conflict?: boolean;
   /** The card is for a whole row (its flag is on the row number), not one figure. */
   row?: boolean;
+  /** An unsourced figure: instead of the card, a small "Review value" hint under the cell (Figma 985:18275). */
+  review?: boolean;
 };
 
 type Host = {
@@ -40,13 +43,18 @@ type Host = {
   show: (anchor: ComponentRef<typeof View> | null, spec: CardSpec) => void;
   /** Hides it shortly after the pointer leaves, unless the pointer is on the card. */
   hide: () => void;
+  /**
+   * Pins the "Review value" action under a clicked, unsourced figure. It stays until the reader clicks it (`onOpen`) or
+   * anywhere else, or presses Esc (`onDismiss`).
+   */
+  pinReview: (anchor: ComponentRef<typeof View> | null, actions: { onOpen: () => void; onDismiss: () => void }) => void;
 };
 
 const SourceCardContext = createContext<Host | null>(null);
 
 /** Hands out `show`/`hide` to the table cells; a no-op outside a provider. */
 export function useSourceCard(): Host {
-  return useContext(SourceCardContext) ?? { show: () => {}, hide: () => {} };
+  return useContext(SourceCardContext) ?? { show: () => {}, hide: () => {}, pinReview: () => {} };
 }
 
 const CARD_W = 240;
@@ -57,9 +65,12 @@ const fixed = (style: ViewStyle): ViewStyle =>
 
 export function SourceCardProvider({ children }: { children: ReactNode }) {
   // x is the cell's left edge, `below` the y just under it and `above` the y just over it, all in window coordinates.
-  const [card, setCard] = useState<{ x: number; below: number; above: number; spec: CardSpec } | null>(null);
+  const [card, setCard] = useState<{ x: number; w: number; below: number; above: number; spec: CardSpec } | null>(null);
   // The source open in the full-size modal, by citation number.
   const [source, setSource] = useState<number | null>(null);
+  // The pinned "Review value" action, with where it hangs and what clicking it or dismissing it does.
+  const [pin, setPin] = useState<{ x: number; w: number; below: number; onOpen: () => void; onDismiss: () => void } | null>(null);
+  const pinRef = useRef<ComponentRef<typeof View>>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width: windowW, height: windowH } = useWindowDimensions();
   const cancel = () => {
@@ -71,15 +82,50 @@ export function SourceCardProvider({ children }: { children: ReactNode }) {
   const show = useCallback((anchor: ComponentRef<typeof View> | null, spec: CardSpec) => {
     cancel();
     if (!anchor) return;
-    anchor.measureInWindow((x: number, y: number, _w: number, h: number) => {
-      setCard({ x, below: y + h + GAP, above: y - GAP, spec });
+    anchor.measureInWindow((x: number, y: number, w: number, h: number) => {
+      setCard({ x, w, below: y + h + GAP, above: y - GAP, spec });
     });
   }, []);
   const hide = useCallback(() => {
     cancel();
     timer.current = setTimeout(() => setCard(null), 140);
   }, []);
-  const host = useMemo(() => ({ show, hide }), [show, hide]);
+  const pinReview = useCallback(
+    (anchor: ComponentRef<typeof View> | null, actions: { onOpen: () => void; onDismiss: () => void }) => {
+      if (!anchor) return;
+      anchor.measureInWindow((x: number, y: number, w: number, h: number) => {
+        setPin((cur) => {
+          if (cur && cur.onDismiss !== actions.onDismiss) cur.onDismiss();
+          return { x, w, below: y + h + GAP, ...actions };
+        });
+      });
+    },
+    [],
+  );
+  const host = useMemo(() => ({ show, hide, pinReview }), [show, hide, pinReview]);
+
+  // The pinned action goes away on a click anywhere else, or Esc.
+  useEffect(() => {
+    if (!pin || Platform.OS !== "web") return;
+    const dismiss = () => {
+      pin.onDismiss();
+      setPin(null);
+    };
+    const onDown = (e: MouseEvent) => {
+      const el = pinRef.current as unknown as HTMLElement | null;
+      if (el && e.target instanceof Node && el.contains(e.target)) return;
+      dismiss();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dismiss();
+    };
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pin]);
 
   // Keep the card on screen: pulled in from the right edge, and flipped above the cell when it would run off the bottom.
   const viewW = Platform.OS === "web" ? document.documentElement.clientWidth : windowW;
@@ -88,8 +134,13 @@ export function SourceCardProvider({ children }: { children: ReactNode }) {
   // otherwise change what "fixed" is measured from and shift the card off its cell.
   const layer = (node: ReactNode) =>
     Platform.OS === "web" && typeof document !== "undefined" ? createPortal(node, document.body) : node;
-  const left = card ? Math.max(8, Math.min(card.x, viewW - CARD_W - 8)) : 0;
-  const height = card ? 36 + card.spec.sources.length * 52 : 0;
+  const review = !!card?.spec.review;
+  const left = card
+    ? review
+      ? Math.max(8, Math.min(card.x + card.w / 2 - REVIEW_CARET_X, viewW - REVIEW_W - 8))
+      : Math.max(8, Math.min(card.x, viewW - CARD_W - 8))
+    : 0;
+  const height = card ? (review ? 30 : 36 + card.spec.sources.length * 52) : 0;
   const flip = card ? card.below + height > viewH - 8 && card.above - height > 8 : false;
   return (
     <SourceCardContext.Provider value={host}>
@@ -102,24 +153,92 @@ export function SourceCardProvider({ children }: { children: ReactNode }) {
           onClose={() => setSource(null)}
         />
       )}
+      {pin &&
+        layer(
+          <View
+            ref={pinRef}
+            style={fixed({
+              left: Math.max(8, Math.min(pin.x + pin.w / 2 - REVIEW_CARET_X, viewW - REVIEW_W - 8)),
+              top: pin.below,
+              width: REVIEW_W,
+              zIndex: 1000,
+            })}
+          >
+            <ReviewHint
+              onPress={() => {
+                pin.onOpen();
+                setPin(null);
+              }}
+            />
+          </View>,
+        )}
       {card && layer(
         <View
           // The card stays while the pointer is on it, so its rows can be clicked.
           {...({ onMouseEnter: cancel, onMouseLeave: hide } as object)}
           style={fixed(
             flip
-              ? { left, bottom: viewH - card.above, width: CARD_W, zIndex: 1000 }
-              : { left, top: card.below, width: CARD_W, zIndex: 1000 },
+              ? { left, bottom: viewH - card.above, width: review ? REVIEW_W : CARD_W, zIndex: 1000 }
+              : { left, top: card.below, width: review ? REVIEW_W : CARD_W, zIndex: 1000 },
           )}
         >
-          <CardBody spec={card.spec} onOpen={(n) => { setCard(null); setSource(n); }} />
+          {card.spec.review ? (
+            <ReviewHint />
+          ) : (
+            <CardBody
+              spec={card.spec}
+              onOpen={(src) => {
+                setCard(null);
+                if (src.url) Linking.openURL(src.url);
+                else setSource(src.n);
+              }}
+            />
+          )}
         </View>,
       )}
     </SourceCardContext.Provider>
   );
 }
 
-function CardBody({ spec, onOpen }: { spec: CardSpec; onOpen: (n: number) => void }) {
+const REVIEW_W = 105;
+/** The caret sits 42.5px in from the hint's left edge, so the hint is centred on the cell by that. */
+const REVIEW_CARET_X = 42.5;
+
+/** "Review value": the dark action under an unsourced figure, with the caret pointing at the cell. Pressable once pinned. */
+function ReviewHint({ onPress }: { onPress?: () => void }) {
+  const hover = useHover();
+  const body = (
+    <>
+      <Svg width={85} height={4} viewBox="0 0 85 4" fill="none">
+        <Path
+          d="M43.9142 1.41421L46.5 4H38.5L41.0858 1.41421C41.8668 0.633165 43.1332 0.633164 43.9142 1.41421Z"
+          fill="#181B25"
+          opacity={0.96}
+        />
+      </Svg>
+      <View style={[styles.review, hover.hovered && { backgroundColor: colors.slate800 }, transition(["background-color"])]}>
+        <View style={{ width: 16, height: 16 }}>
+          <Icon name="reviewValue" size={13} width={13} height={12.37} style={{ position: "absolute", left: 1.5, top: 1.8 }} />
+        </View>
+        <Text style={styles.reviewText}>Review value</Text>
+      </View>
+    </>
+  );
+  if (!onPress) return <View pointerEvents="none">{body}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Review value"
+      onPress={onPress}
+      {...hover.handlers}
+      style={({ pressed }) => [pointer, pressed && { transform: [{ scale: 0.96 }] }, transition(["transform"], 120)]}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+function CardBody({ spec, onOpen }: { spec: CardSpec; onOpen: (s: CellSource) => void }) {
   const { sources, conflict, row } = spec;
   return (
     <View style={styles.card}>
@@ -133,7 +252,7 @@ function CardBody({ spec, onOpen }: { spec: CardSpec; onOpen: (n: number) => voi
             source={s}
             // Each source is followed by a rule; the last one only when the conflict notice sits under it.
             rule={i < sources.length - 1 || !!conflict}
-            onPress={() => onOpen(s.n)}
+            onPress={() => onOpen(s)}
           />
         ))}
       </View>
@@ -154,7 +273,7 @@ const distinctFigures = (sources: CellSource[]) => new Set(sources.map((s) => s.
 
 function SourceRow({ source, rule, onPress }: { source: CellSource; rule: boolean; onPress: () => void }) {
   const hover = useHover();
-  const info = sourceFor(source.n);
+  const info = sourceInfo(source);
   return (
     <>
       <Pressable
@@ -165,10 +284,10 @@ function SourceRow({ source, rule, onPress }: { source: CellSource; rule: boolea
         style={[styles.row, hover.hovered && styles.rowHover]}
       >
         <View style={styles.rowText}>
-          <Text numberOfLines={1} style={styles.file}>{`${source.n}. ${info.title}`}</Text>
+          <Text numberOfLines={1} style={styles.file}>{source.url ? info.title : `${source.n}. ${info.title}`}</Text>
           <View style={styles.folder}>
             <Icon name="cardFolder" size={12} />
-            <Text style={styles.folderText}>{info.kind === "web" ? info.host : "Data Room"}</Text>
+            <Text style={styles.folderText}>{info.kind === "web" || source.url ? info.host : "Data Room"}</Text>
           </View>
         </View>
         <View style={styles.chevron}>
@@ -192,6 +311,18 @@ const styles = StyleSheet.create({
     gap: 8,
     boxShadow: "0px 1px 3px rgba(24,27,37,0.05), 0px 8px 24px rgba(24,27,37,0.1)",
   } as ViewStyle,
+  review: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: colors.slate900,
+    opacity: 0.96,
+    alignSelf: "flex-start",
+  },
+  reviewText: { fontFamily: fonts.geistMedium, fontSize: 11, lineHeight: 18, letterSpacing: 0.0825, color: colors.white },
   list: { gap: 2 },
   title: { fontFamily: fonts.geistRegular, fontSize: 10, color: colors.slate500 },
   row: {
