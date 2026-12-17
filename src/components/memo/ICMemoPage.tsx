@@ -147,7 +147,7 @@ const nextId = (() => {
 })();
 
 /** `onSlideChange` reports the title of the slide in view, for the floating header's chip. */
-export function IcMemoPage({ onSlideChange }: { onSlideChange?: (title: string) => void }) {
+export function ICMemoPage({ onSlideChange }: { onSlideChange?: (title: string) => void }) {
   const { switching } = useActiveTab();
   const [slides, setSlides] = useState<MemoSlide[]>(initialSlides);
   // What is selected: a block id, or `${blockId}@${row}:${col}` for a table cell being edited.

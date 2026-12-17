@@ -16,7 +16,7 @@ import { useSectionNavigation } from "../hooks/useSectionNavigation";
 import { ResizableAssistant } from "../components/assistant/ResizableAssistant";
 import { BenchmarkingPage } from "../components/benchmarking/BenchmarkingPage";
 import { BENCHMARK_TABS, useActiveTab } from "../state/activeTab";
-import { IcMemoPage, RAIL_SLOT_ID } from "../components/memo/IcMemoPage";
+import { ICMemoPage, RAIL_SLOT_ID } from "../components/memo/ICMemoPage";
 
 /** How long the old page takes to leave when switching tabs from a scrolled position. */
 const SCROLLED_SWITCH_MS = 260;
@@ -108,7 +108,7 @@ export function ResearchNoteScreen() {
                   onLayout={onSectionLayout(section.id)}
                 />
               ))}
-            {pageTab === TAB_IC_MEMO && <IcMemoPage onSlideChange={setMemoSlideTitle} />}
+            {pageTab === TAB_IC_MEMO && <ICMemoPage onSlideChange={setMemoSlideTitle} />}
             {pageTab === TAB_BENCHMARKING && <BenchmarkingPage />}
             {pageTab !== TAB_RESEARCH && pageTab !== TAB_IC_MEMO && pageTab !== TAB_BENCHMARKING && (
               <View style={[styles.placeholder, appear(0), leaving(switching)]}>
