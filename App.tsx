@@ -4,10 +4,14 @@ import { Platform } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useAppFonts } from "./src/theme/useAppFonts";
 import { StartScreen } from "./src/screens/StartScreen";
+import { GridOverlay } from "./src/components/GridOverlay";
 import { ScreenProvider, useScreen } from "./src/state/screen";
 import { VdrScreen } from "./src/screens/VdrScreen";
 import { AssistantScreen } from "./src/screens/AssistantScreen";
+import { VdrScreen as VdrScreenV2 } from "./src/v2/VdrScreen";
+import { AssistantScreen as AssistantScreenV2 } from "./src/v2/AssistantScreen";
 import { ResearchNoteScreen } from "./src/screens/ResearchNoteScreen";
+import { ResearchNoteScreen as ResearchNoteScreenArchive } from "./src/archive/dealScan/screens/ResearchNoteScreen";
 import { AssistantOverlayProvider } from "./src/state/assistantOverlay";
 import { SelectionContextProvider } from "./src/state/selectionContext";
 import { MemoAssistantProvider } from "./src/state/memoAssistant";
@@ -21,7 +25,10 @@ function CurrentScreen() {
   const { screen } = useScreen();
   if (screen === "vdr") return <VdrScreen />;
   if (screen === "assistant") return <AssistantScreen />;
+  if (screen === "vdr2") return <VdrScreenV2 />;
+  if (screen === "assistant2") return <AssistantScreenV2 />;
   if (screen === "note") return <ResearchNoteScreen />;
+  if (screen === "noteArchive") return <ResearchNoteScreenArchive />;
   return <StartScreen />;
 }
 
@@ -51,6 +58,7 @@ export default function App() {
                   <BenchmarkCitationProvider>
                     <ScreenProvider>
                       <CurrentScreen />
+                      <GridOverlay />
                     </ScreenProvider>
                   </BenchmarkCitationProvider>
                 </DocumentViewerProvider>
