@@ -142,7 +142,8 @@ export function SectionCard({ section, onLayout, zoom, index = 0 }: Props) {
             ) : a.icon === 'actionCopy' ? (
               <CopyAction key={a.icon} action={a} text={sectionText(section)} />
             ) : (
-              <ActionButton key={a.icon} {...a} />
+              // The Comments action is kept as a static icon; the feature itself is removed.
+              <ActionButton key={a.icon} {...a} inert={a.icon === 'actionComment'} />
             ),
           )}
         </View>

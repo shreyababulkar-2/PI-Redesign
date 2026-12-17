@@ -22,7 +22,7 @@ import { SourcesDrawer } from "../components/note/SourcesDrawer";
 import { useSectionNavigation } from "../hooks/useSectionNavigation";
 import { ResizableAssistant } from "../components/assistant/ResizableAssistant";
 import { BenchmarkingPage } from "../components/benchmarking/BenchmarkingPage";
-import { ICMemoPage } from "../components/memo/ICMemoPage";
+import { ICMemoPage, RAIL_SLOT_ID } from "../components/memo/ICMemoPage";
 import { BENCHMARK_TABS, useActiveTab } from "../state/activeTab";
 import { TextSizeContext, useNoteTextSize } from "../state/textSize";
 
@@ -59,6 +59,7 @@ export function ResearchNoteScreen() {
   } = useSectionNavigation(sectionIds);
   const { tab, pageTab, switching, setSwitchDelay, benchTab } = useActiveTab();
 
+  // The IC memo reports the slide in view so the floating header can name it.
   const [memoSlide, setMemoSlide] = useState("Cover");
   // The note's own text size (the control at its bottom right): only the section cards' text follows it.
   const noteText = useNoteTextSize();
@@ -72,8 +73,8 @@ export function ResearchNoteScreen() {
       : pageTab === TAB_MEMO
         ? memoSlide
         : activeSection.title;
-  // Benchmarking cards and the IC memo run the full column width.
-  const wide = pageTab === TAB_BENCHMARKING || pageTab === TAB_MEMO;
+  // Benchmarking cards run the full column width; the IC memo lays out its own slides.
+  const wide = pageTab === TAB_BENCHMARKING;
   const dockedNow = docked && pageTab === TAB_RESEARCH;
   // The IC memo needs where the page is scrolled and how tall the view is: its rail sticks while the slides scroll.
   const [scrollY, setScrollY] = useState(0);
@@ -154,16 +155,7 @@ export function ResearchNoteScreen() {
               </TextSizeContext.Provider>
             )}
             {pageTab === TAB_BENCHMARKING && <BenchmarkingPage />}
-            {pageTab === TAB_MEMO && (
-              <ICMemoPage
-                scrollY={scrollY}
-                viewportHeight={viewportH}
-                onActiveSlide={setMemoSlide}
-                scrollTo={(y) =>
-                  scrollRef.current?.scrollTo({ y, animated: true })
-                }
-              />
-            )}
+            {pageTab === TAB_MEMO && <ICMemoPage onSlideChange={setMemoSlide} />}
             {pageTab !== TAB_RESEARCH &&
               pageTab !== TAB_BENCHMARKING &&
               pageTab !== TAB_MEMO && (
@@ -178,6 +170,8 @@ export function ResearchNoteScreen() {
           </ScrollView>
         </View>
 
+        {/* The IC memo portals its slide rail in here, so it stays fixed while the slides scroll. */}
+        {pageTab === TAB_MEMO && <View nativeID={RAIL_SLOT_ID} style={styles.memoRailSlot} />}
         {pageTab === TAB_RESEARCH && !docked && (
           <View style={styles.minimapSlot}>
             <Minimap
@@ -292,6 +286,15 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   textSizeSlot: { position: "absolute", right: 0, bottom: 8, zIndex: 10 },
+  // The IC memo's slide rail: from the top of the first slide to the bottom of the column, so a docked panel can fill it.
+  memoRailSlot: {
+    position: "absolute",
+    top: HEADER_EXPANDED_HEIGHT,
+    bottom: 0,
+    left: 4,
+    width: 0,
+    zIndex: 10,
+  },
   minimapSlot: {
     position: "absolute",
     top: HEADER_EXPANDED_HEIGHT + MINIMAP_OFFSET,

@@ -37,6 +37,10 @@ type Ctx = {
   /** The text the user has selected in the note, shown in the assistant as context; null when there is none. */
   text: string | null;
   clear: () => void;
+  /** Make something other than a text selection the context, e.g. a whole IC memo block ("Slide 2: …"). */
+  set: (text: string, meta?: unknown) => void;
+  /** Extra data about where the context came from (e.g. which IC memo text), for whoever handles the next prompt. */
+  meta: unknown;
 };
 
 const SelectionContext = createContext<Ctx | null>(null);
@@ -82,6 +86,7 @@ export function SelectionContextProvider({
   children: ReactNode;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [meta, setMeta] = useState<unknown>(null);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -92,6 +97,7 @@ export function SelectionContextProvider({
       const value = tidy(sel.toString());
       if (value) {
         setText(value);
+        setMeta(null);
         setContextHighlight(sel.getRangeAt(0).cloneRange());
       }
     };
@@ -116,13 +122,23 @@ export function SelectionContextProvider({
 
   const clear = useCallback(() => {
     setText(null);
+    setMeta(null);
     if (Platform.OS === "web") {
       window.getSelection()?.removeAllRanges();
       setContextHighlight(null);
     }
   }, []);
 
-  const value = useMemo(() => ({ text, clear }), [text, clear]);
+  const set = useCallback((value: string, info?: unknown) => {
+    if (Platform.OS === "web") {
+      window.getSelection()?.removeAllRanges();
+      setContextHighlight(null);
+    }
+    setText(value);
+    setMeta(info ?? null);
+  }, []);
+
+  const value = useMemo(() => ({ text, clear, set, meta }), [text, clear, set, meta]);
   return (
     <SelectionContext.Provider value={value}>
       {children}

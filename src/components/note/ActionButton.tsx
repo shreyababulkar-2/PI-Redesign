@@ -21,6 +21,8 @@ type Props = {
   /** Name shown in a dark tooltip to the right while hovered (hidden while the button's menu is open). */
   tooltip?: string;
   onPress?: () => void;
+  /** Shown but not interactive: no hover, press, tooltip or pointer cursor. */
+  inert?: boolean;
 };
 
 /** Per-card action (Figma "Actions icons"): transparent by default; white chip + green icon on hover. */
@@ -33,10 +35,12 @@ export function ActionButton({
   done = false,
   tooltip,
   onPress,
+  inert = false,
 }: Props) {
-  const { hovered, handlers } = useHover();
+  const { hovered: hoveredRaw, handlers } = useHover();
+  const hovered = hoveredRaw && !inert;
   return (
-    <WithTooltip text={tooltip ?? ""} disabled={!tooltip || !!active} style={styles.wrap}>
+    <WithTooltip text={tooltip ?? ""} disabled={!tooltip || !!active || inert} style={styles.wrap}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -44,12 +48,14 @@ export function ActionButton({
           active !== undefined ? { expanded: active } : undefined
         }
         onPress={onPress}
-        {...handlers}
+        disabled={inert}
+        {...(inert ? null : handlers)}
         style={({ pressed }) => [
           styles.button,
           hovered && styles.hovered,
           !!active && styles.active,
-          press(pressed),
+          inert && styles.inert,
+          !inert && press(pressed),
         ]}
       >
         {/* Icon and check cross-fade with a small scale and blur (0.25 to 1, 4px to 0) instead of swapping. */}
@@ -97,6 +103,7 @@ const styles = StyleSheet.create({
     ...pointer,
     ...transition(["background-color"]),
   },
+  inert: { cursor: "default" } as unknown as ViewStyle,
   hovered: { backgroundColor: colors.white },
   active: {
     backgroundColor: colors.white,

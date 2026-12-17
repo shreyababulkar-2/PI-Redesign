@@ -1,9 +1,9 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { createPortal } from "react-dom";
 import { colors, fonts } from "../../theme";
 import { CellSource } from "../../data/benchmarking";
-import { sourceFor } from "../../data/citations";
+import { sourceFor, sourceInfo } from "../../data/citations";
 import { OVERWRITE, Overwrite, useBenchmarkCitation } from "../../state/benchmarkCitation";
 import { useHover } from "../../hooks/useHover";
 import { Icon } from "../Icon";
@@ -12,7 +12,7 @@ import { WithTooltip } from "../Tooltip";
 import { ExpandedSource } from "../viewer/DocumentViewer";
 import { pointer } from "../../theme/cursor";
 import { press, transition } from "../../theme/motion";
-import { CITATION_TARGETS, CitationTarget } from "./citationTargets";
+import { CitationTarget, targetById } from "./citationTargets";
 
 /**
  * The citation drawer for a figure in the benchmarking tables (Figma 829:19751 when its sources agree, 889:4552 when they
@@ -20,48 +20,57 @@ import { CITATION_TARGETS, CitationTarget } from "./citationTargets";
  * it, and, when the sources disagree, the other values with theirs to choose from. ‹ › step through every sourced figure.
  * Choosing a value only changes what the drawer marks as in use; "Overwrite value" is the footer's job.
  */
+const NO_LINKS: string[] = [];
+
 export function CitationDrawer() {
-  const { openId, close } = useBenchmarkCitation();
-  const index = CITATION_TARGETS.findIndex((t) => t.id === openId);
+  const { openId, close, linksOf } = useBenchmarkCitation();
+  const base = targetById(openId);
+  const links = base ? linksOf(base.id) : NO_LINKS;
+  // A figure that had no source takes on the files linked to it, and is then shown like any other.
+  const target = useMemo(
+    () => (base && links.length ? { ...base, sources: [...base.sources, ...links.map((url) => ({ n: 0, url }))] } : base),
+    [base, links],
+  );
+  const open = !!base;
   useEffect(() => {
-    if (index < 0 || Platform.OS !== "web") return;
+    if (!open || Platform.OS !== "web") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [index, close]);
-  if (index < 0) return null;
+  }, [open, close]);
+  if (!target) return null;
   return (
     <FadeIn rise={0} duration={160} style={styles.panel as object}>
-      <Header index={index} />
+      {target.uncited ? <ReviewHeader /> : <Header />}
       {/* Keyed by figure, so choosing or overwriting a value starts afresh on each. */}
-      <Figure key={CITATION_TARGETS[index].id} target={CITATION_TARGETS[index]} />
+      <Figure key={target.id} target={target} />
     </FadeIn>
   );
 }
 
 /* ------------------------------------------------------------------ header */
 
-function Header({ index }: { index: number }) {
-  const { open, close } = useBenchmarkCitation();
-  const total = CITATION_TARGETS.length;
-  const go = (delta: number) => open(CITATION_TARGETS[(index + delta + total) % total].id);
+function Header() {
+  const { close } = useBenchmarkCitation();
   return (
     <View style={styles.header}>
-      <View style={styles.stepper}>
-        <HeaderButton label="Previous citation" onPress={() => go(-1)}>
-          <Icon name="citePrev" size={16} />
-        </HeaderButton>
-        <Text style={styles.count}>
-          Citation {index + 1}
-          <Text style={styles.countTotal}> /{total}</Text>
-        </Text>
-        <HeaderButton label="Next citation" onPress={() => go(1)}>
-          <Icon name="citeNext" size={16} />
-        </HeaderButton>
-      </View>
+      <Text style={styles.count}>Citation</Text>
       <HeaderButton label="Close citation" onPress={close} round>
+        <Icon name="citeClose" size={18} />
+      </HeaderButton>
+    </View>
+  );
+}
+
+/** The header of a figure reviewed from the table (Figma 985:5015): a title and the close button, no stepper. */
+function ReviewHeader() {
+  const { close } = useBenchmarkCitation();
+  return (
+    <View style={styles.header}>
+      <Text style={styles.count}>Review value</Text>
+      <HeaderButton label="Close" onPress={close} round>
         <Icon name="citeClose" size={18} />
       </HeaderButton>
     </View>
@@ -124,7 +133,7 @@ const numeric = (v: string) => parseFloat(v.replace(/,/g, ""));
  * the top only when the figure is opened again.
  */
 function Figure({ target }: { target: CitationTarget }) {
-  const { pickOf, setPick } = useBenchmarkCitation();
+  const { pickOf, setPick, addLinks } = useBenchmarkCitation();
   const options = useMemo(() => optionsOf(target), [target]);
   const pick = pickOf(target.id);
   const { overwrite } = pick;
@@ -145,6 +154,9 @@ function Figure({ target }: { target: CitationTarget }) {
   const [fresh, setFresh] = useState(false);
   // The source open full size, by citation number.
   const [source, setSource] = useState<number | null>(null);
+  // The "Link source" modal, for a figure that had no source.
+  const [linking, setLinking] = useState(false);
+  const openSource = (s: CellSource) => (s.url ? Linking.openURL(s.url) : setSource(s.n));
 
   const select = (key: string) => setPick(target.id, { overwrite, selected: key });
   const save = (o: Overwrite) => {
@@ -173,7 +185,7 @@ function Figure({ target }: { target: CitationTarget }) {
               <View style={styles.dot} />
               <Text style={styles.metaText}>{target.detail}</Text>
             </View>
-            <ActivityLink />
+            {!target.uncited && <ActivityLink />}
           </View>
         </View>
         {target.conflict && (
@@ -207,7 +219,8 @@ function Figure({ target }: { target: CitationTarget }) {
                 selected={selectedKey === key}
                 current={current}
                 onSelect={() => select(key)}
-                onOpenSource={setSource}
+                onOpenSource={openSource}
+                onLink={target.uncited ? () => setLinking(true) : undefined}
               />
             ),
           )}
@@ -219,6 +232,15 @@ function Figure({ target }: { target: CitationTarget }) {
       <Footer onOpen={() => setEditing("add")} />
       {editing && (
         <OverwriteModal initial={editing === "edit" ? overwrite : null} onClose={() => setEditing(null)} onSave={save} />
+      )}
+      {linking && (
+        <LinkSourceModal
+          onClose={() => setLinking(false)}
+          onSave={(urls) => {
+            addLinks(target.id, urls);
+            setLinking(false);
+          }}
+        />
       )}
     </>
   );
@@ -242,6 +264,7 @@ function ValueCard({
   current,
   onSelect,
   onOpenSource,
+  onLink,
 }: {
   option: Option;
   /** The sources disagree, or a value was typed over them, so the cards can be chosen between. */
@@ -250,7 +273,9 @@ function ValueCard({
   /** The value in use, to say whether this one is lower or higher. */
   current: number;
   onSelect: () => void;
-  onOpenSource: (n: number) => void;
+  onOpenSource: (s: CellSource) => void;
+  /** The figure has no source of its own: offers to link one, or another. */
+  onLink?: () => void;
 }) {
   const hover = useHover();
   const n = option.sources.length;
@@ -292,14 +317,31 @@ function ValueCard({
         </View>
       </Pressable>
       <View style={styles.cardBody}>
-        <Text style={styles.cardLabel}>{`As per ${n} ${n === 1 ? "source" : "sources"}`}</Text>
-        <View style={{ gap: 2 }}>
-          {option.sources.map((s, i) => (
-            <SourceRow key={`${s.n}-${i}`} source={s} index={i} rule={i < n - 1} onOpen={() => onOpenSource(s.n)} />
-          ))}
-        </View>
+        <Text style={styles.cardLabel}>{n === 0 ? "No source available for this value" : `As per ${n} ${n === 1 ? "source" : "sources"}`}</Text>
+        {n > 0 && (
+          <View style={{ gap: 2 }}>
+            {option.sources.map((s, i) => (
+              <SourceRow key={`${s.n}-${s.url ?? i}`} source={s} index={i} rule={i < n - 1} onOpen={() => onOpenSource(s)} />
+            ))}
+          </View>
+        )}
+        {onLink && <LinkSourceLink label={n === 0 ? "Link a source" : "Link another source"} onPress={onLink} />}
       </View>
     </View>
+  );
+}
+
+function LinkSourceLink({ label, onPress }: { label: string; onPress: () => void }) {
+  const hover = useHover();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={onPress}
+      {...hover.handlers}
+      style={({ pressed }) => [styles.linkSource, hover.hovered && { opacity: 0.75 }, transition(["opacity"]), press(pressed)]}
+    >
+      <Text style={styles.linkSourceText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -402,22 +444,12 @@ function ActivityLink() {
   );
 }
 
-/** Enter a value by hand (Figma 940:36748): a value and, optionally, how it was checked. */
-function OverwriteModal({
-  initial,
-  onClose,
-  onSave,
-}: {
-  initial: Overwrite | null;
-  onClose: () => void;
-  onSave: (o: Overwrite) => void;
-}) {
-  const [value, setValue] = useState(initial?.value ?? "");
-  const [note, setNote] = useState(initial?.note ?? "");
-  // It eases in once mounted and eases out before it is taken away, so it never pops.
+/**
+ * What every modal here shares: it eases in once mounted and eases out before it is taken away, so it never pops. Esc
+ * closes only the modal (captured, so the drawer beneath keeps its own Esc).
+ */
+function useModalMotion(onClose: () => void) {
   const [shown, setShown] = useState(false);
-  const ready = value.trim().length > 0;
-  const closeHover = useHover();
   const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const id = requestAnimationFrame(() => setShown(true));
@@ -431,13 +463,8 @@ function OverwriteModal({
     setShown(false);
     leaving.current = setTimeout(after, 140);
   };
-  const dismiss = () => finish(onClose);
-  const save = () => {
-    if (ready) finish(() => onSave({ value: value.trim(), note: note.trim() }));
-  };
   useEffect(() => {
     if (Platform.OS !== "web") return;
-    // Capture, so Esc closes only the modal and not the drawer beneath it.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
@@ -448,8 +475,13 @@ function OverwriteModal({
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
+  return { shown, finish, dismiss: () => finish(onClose) };
+}
+
+/** The dimmed, blurred backdrop and the 398px white card, drawn into the document body. */
+function ModalLayer({ shown, dismiss, children }: { shown: boolean; dismiss: () => void; children: ReactNode }) {
   if (Platform.OS !== "web") return null;
-  const layer = (
+  return createPortal(
     <View style={[styles.modalLayer as object, { opacity: shown ? 1 : 0 }, transition(["opacity"], shown ? 180 : 140, shown ? undefined : "cubic-bezier(0.45, 0, 0.25, 1)")]}>
       <Pressable accessibilityLabel="Close" onPress={dismiss} style={styles.modalBackdrop as object} />
       <View
@@ -459,38 +491,170 @@ function OverwriteModal({
           transition(["transform"], shown ? 220 : 140, shown ? undefined : "cubic-bezier(0.45, 0, 0.25, 1)"),
         ]}
       >
-        <View style={styles.modalHead}>
+        {children}
+      </View>
+    </View>,
+    document.body,
+  );
+}
+
+function ModalClose({ onPress }: { onPress: () => void }) {
+  const hover = useHover();
+  return (
+    <WithTooltip text="Close" side="bottom">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        onPress={onPress}
+        {...hover.handlers}
+        style={({ pressed }) => [styles.modalClose, hover.hovered && { backgroundColor: colors.slate100 }, transition(["background-color"]), press(pressed)]}
+      >
+        <Icon name="modalClose" size={18} />
+      </Pressable>
+    </WithTooltip>
+  );
+}
+
+/** Enter a value by hand (Figma 940:36748): a value and, optionally, how it was checked. */
+function OverwriteModal({
+  initial,
+  onClose,
+  onSave,
+}: {
+  initial: Overwrite | null;
+  onClose: () => void;
+  onSave: (o: Overwrite) => void;
+}) {
+  const [value, setValue] = useState(initial?.value ?? "");
+  const [note, setNote] = useState(initial?.note ?? "");
+  const { shown, finish, dismiss } = useModalMotion(onClose);
+  const ready = value.trim().length > 0;
+  const save = () => {
+    if (ready) finish(() => onSave({ value: value.trim(), note: note.trim() }));
+  };
+  return (
+    <ModalLayer shown={shown} dismiss={dismiss}>
+      <View style={styles.modalHead}>
+        <View style={{ gap: 2 }}>
+          <View style={styles.footTitle}>
+            <Icon name="citePencil" size={16} />
+            <Text style={styles.footTitleText}>Overwrite value</Text>
+          </View>
+          <Text style={styles.footHint}>Update the value manually instead</Text>
+        </View>
+        <ModalClose onPress={dismiss} />
+      </View>
+      <View style={{ gap: 20 }}>
+        <Field label="Enter value" value={value} onChange={setValue} autoFocus onSubmit={save} />
+        <Field label="How was this checked (Optional)" value={note} onChange={setNote} multiline />
+      </View>
+      <View style={styles.modalActions}>
+        <ModalButton label="Discard" onPress={dismiss} />
+        <ModalButton label="Update the value" onPress={save} primary disabled={!ready} />
+      </View>
+    </ModalLayer>
+  );
+}
+
+/** A link as it is kept: a bare "example.com/file" gets its https://. */
+const normalLink = (raw: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+
+/**
+ * Link one or more SharePoint files to a figure that has no source (Figma 985:6120). Each link becomes a pill as it is
+ * entered (Enter, comma, space or leaving the field); a pill is taken away by clicking it, or Backspace in an empty field.
+ */
+function LinkSourceModal({ onClose, onSave }: { onClose: () => void; onSave: (urls: string[]) => void }) {
+  const [pills, setPills] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
+  const { shown, finish, dismiss } = useModalMotion(onClose);
+  // Whatever is still typed counts as a link too.
+  const pending = text.trim() ? [normalLink(text.trim())] : [];
+  const all = [...pills, ...pending.filter((u) => !pills.includes(u))];
+  const ready = all.length > 0;
+  const commit = (raw: string) => {
+    const urls = raw.split(/[\s,]+/).filter(Boolean).map(normalLink);
+    if (urls.length) setPills((cur) => [...cur, ...urls.filter((u) => !cur.includes(u))]);
+    setText("");
+  };
+  const onChange = (v: string) => {
+    // A space or comma ends a link, so several pasted at once become several pills.
+    if (/[\s,]/.test(v.trim()) || /[\s,]$/.test(v)) commit(v);
+    else setText(v);
+  };
+  const save = () => {
+    if (ready) finish(() => onSave(all));
+  };
+  // Empty, the field is a plain 42px box with its prompt inside (Figma 993:24228). Once a link is a pill, it is 50px
+  // and the label moves up onto its border (993:23279).
+  const filled = pills.length > 0;
+  return (
+    <ModalLayer shown={shown} dismiss={dismiss}>
+      <View style={{ gap: 20 }}>
+        <View style={styles.linkHead}>
           <View style={{ gap: 2 }}>
             <View style={styles.footTitle}>
-              <Icon name="citePencil" size={16} />
-              <Text style={styles.footTitleText}>Overwrite value</Text>
+              <Icon name="linkSource" size={16} />
+              <Text style={styles.footTitleText}>Link source</Text>
             </View>
-            <Text style={styles.footHint}>Update the value manually instead</Text>
+            <Text style={styles.footHint}>Add a SharePoint path of the source file</Text>
           </View>
-          <WithTooltip text="Close" side="bottom">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              onPress={dismiss}
-              {...closeHover.handlers}
-              style={({ pressed }) => [styles.modalClose, closeHover.hovered && { backgroundColor: colors.slate100 }, transition(["background-color"]), press(pressed)]}
-            >
-              <Icon name="modalClose" size={18} />
-            </Pressable>
-          </WithTooltip>
+          <ModalClose onPress={dismiss} />
         </View>
-        <View style={{ gap: 20 }}>
-          <Field label="Enter value" value={value} onChange={setValue} autoFocus onSubmit={save} />
-          <Field label="How was this checked (Optional)" value={note} onChange={setNote} multiline />
+        <View style={{ minHeight: filled ? 58 : 42, justifyContent: "flex-end" }}>
+          <View
+            style={[
+              styles.field,
+              filled ? styles.pillField : styles.linkField,
+              focused && { borderColor: colors.pine700 },
+            ]}
+          >
+            {pills.map((url) => (
+              <WithTooltip key={url} text="Remove link" side="bottom">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${url}`}
+                  onPress={() => setPills((cur) => cur.filter((u) => u !== url))}
+                  style={({ pressed }) => [styles.pill, pointer, press(pressed)]}
+                >
+                  <Text numberOfLines={1} style={styles.pillText}>
+                    {url}
+                  </Text>
+                </Pressable>
+              </WithTooltip>
+            ))}
+            <TextInput
+              value={text}
+              onChangeText={onChange}
+              autoFocus
+              onFocus={() => setFocused(true)}
+              onBlur={() => {
+                setFocused(false);
+                if (text.trim()) commit(text);
+              }}
+              onSubmitEditing={() => (text.trim() ? commit(text) : save())}
+              onKeyPress={(e) => {
+                if (e.nativeEvent.key === "Backspace" && text === "") setPills((cur) => cur.slice(0, -1));
+              }}
+              placeholder="Enter link"
+              placeholderTextColor={colors.slate400}
+              accessibilityLabel="Enter link"
+              style={[styles.pillInput, { outlineStyle: "none" } as object]}
+            />
+          </View>
+          {filled && (
+            <View pointerEvents="none" style={[styles.fieldLabelWrap, { top: -8, backgroundColor: colors.white }]}>
+              <Text style={[styles.fieldLabel, { fontSize: 11, color: colors.slate500 }]}>Enter link</Text>
+            </View>
+          )}
         </View>
         <View style={styles.modalActions}>
           <ModalButton label="Discard" onPress={dismiss} />
-          <ModalButton label="Update the value" onPress={save} primary disabled={!ready} />
+          <ModalButton label="Link source" onPress={save} primary disabled={!ready} />
         </View>
       </View>
-    </View>
+    </ModalLayer>
   );
-  return createPortal(layer, document.body);
 }
 
 /** A boxed input whose label sits inside it and lifts to the top once there is something to label. */
@@ -595,7 +759,7 @@ function SourceRow({
   rule: boolean;
   onOpen: () => void;
 }) {
-  const info = sourceFor(source.n);
+  const info = sourceInfo(source);
   return (
     <>
       <View style={styles.sourceRow}>
@@ -605,7 +769,9 @@ function SourceRow({
           </Text>
           <View style={styles.folder}>
             <Icon name="cardFolder" size={12} />
-            <Text style={styles.folderText}>{`${info.kind === "web" ? info.host : "Data Room"} · ${placeIn(source.n, index)}`}</Text>
+            <Text style={styles.folderText}>
+              {source.url ? info.host : `${info.kind === "web" ? info.host : "Data Room"} · ${placeIn(source.n, index)}`}
+            </Text>
           </View>
         </View>
         <ExpandButton label={`Open ${info.title} full size`} onPress={onOpen} />
@@ -699,7 +865,6 @@ const styles = StyleSheet.create({
   stepButton: { width: 20, height: 20, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.1)", ...pointer },
   closeButton: { width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: 4, ...pointer },
   count: { fontFamily: fonts.geistMedium, fontSize: 14, lineHeight: 16, letterSpacing: 0.168, color: colors.white },
-  countTotal: { fontFamily: fonts.geistRegular, color: "rgba(255,255,255,0.6)" },
   body: { padding: 16, gap: 16 },
   titleBlock: { gap: 4 },
   name: { fontFamily: fonts.geistMedium, fontSize: 14, lineHeight: 20, letterSpacing: 0.105, color: colors.slate800 },
@@ -810,5 +975,13 @@ const styles = StyleSheet.create({
   modalActions: { flexDirection: "row", gap: 12 },
   modalButton: { flex: 1, minWidth: 1, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   modalButtonText: { fontFamily: fonts.geistMedium, fontSize: 12, lineHeight: 16, letterSpacing: 0.144 },
+  linkSource: { alignSelf: "flex-start", marginTop: 4, borderRadius: 4, ...pointer },
+  linkSourceText: { fontFamily: fonts.geistRegular, fontSize: 11, lineHeight: 16, letterSpacing: 0.0825, color: colors.pine800, textDecorationLine: "underline" },
+  linkHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  linkField: { minHeight: 42, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12 },
+  pillField: { minHeight: 50, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 12 },
+  pill: { maxWidth: 160, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: colors.dew75 },
+  pillText: { fontFamily: fonts.geistMedium, fontSize: 12, lineHeight: 20, letterSpacing: 0.09, color: colors.pine800 },
+  pillInput: { flex: 1, minWidth: 80, padding: 0, height: 16, fontFamily: fonts.geistRegular, fontSize: 12, lineHeight: 16, letterSpacing: 0.09, color: colors.slate800 },
   addText: { fontFamily: fonts.geistMedium, fontSize: 12, lineHeight: 16, letterSpacing: 0.144, color: colors.white },
 });

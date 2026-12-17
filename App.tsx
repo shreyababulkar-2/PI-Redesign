@@ -14,6 +14,7 @@ import { ResearchNoteScreen } from "./src/screens/ResearchNoteScreen";
 import { ResearchNoteScreen as ResearchNoteScreenArchive } from "./src/archive/dealScan/screens/ResearchNoteScreen";
 import { AssistantOverlayProvider } from "./src/state/assistantOverlay";
 import { SelectionContextProvider } from "./src/state/selectionContext";
+import { MemoAssistantProvider } from "./src/state/memoAssistant";
 import { ActiveTabProvider } from "./src/state/activeTab";
 import { TextSizeProvider } from "./src/state/textSize";
 import { DocumentViewerProvider } from "./src/state/documentViewer";
@@ -51,6 +52,7 @@ export default function App() {
         <AssistantOverlayProvider>
           <ActiveTabProvider>
             <SelectionContextProvider>
+             <MemoAssistantProvider>
               <SourcesDrawerProvider>
                 <DocumentViewerProvider>
                   <BenchmarkCitationProvider>
@@ -61,6 +63,7 @@ export default function App() {
                   </BenchmarkCitationProvider>
                 </DocumentViewerProvider>
               </SourcesDrawerProvider>
+             </MemoAssistantProvider>
             </SelectionContextProvider>
           </ActiveTabProvider>
         </AssistantOverlayProvider>
